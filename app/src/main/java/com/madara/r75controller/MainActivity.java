@@ -1,0 +1,205 @@
+package com.madara.r75controller;
+
+import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbEndpoint;
+import android.hardware.usb.UsbInterface;
+import android.hardware.usb.UsbManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.util.HashMap;
+
+public class MainActivity extends Activity {
+    private static final int R75_VENDOR_ID = 0x342D;
+    private static final int R75_PRODUCT_ID = 0xE484;
+    private static final String ACTION_USB_PERMISSION =
+            "com.madara.r75controller.USB_PERMISSION";
+
+    private UsbManager usbManager;
+    private TextView statusView;
+    private TextView devicesView;
+    private BroadcastReceiver permissionReceiver;
+    private boolean receiverRegistered = false;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        usbManager = (UsbManager) getSystemService(Context.USB_SERVICE);
+        buildScreen();
+        registerPermissionReceiver();
+        refreshDevices();
+    }
+
+    private void buildScreen() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(24, 24, 24, 24);
+
+        TextView title = new TextView(this);
+        title.setText("R75 Controller");
+        title.setTextSize(26);
+        root.addView(title);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Diagnóstico USB • Firmware original • Sem gravações");
+        subtitle.setTextSize(14);
+        root.addView(subtitle);
+
+        statusView = new TextView(this);
+        statusView.setText("Aguardando leitura USB...");
+        statusView.setTextSize(16);
+        statusView.setPadding(0, 20, 0, 16);
+        root.addView(statusView);
+
+        Button refresh = new Button(this);
+        refresh.setText("Atualizar dispositivos USB");
+        refresh.setOnClickListener(v -> refreshDevices());
+        root.addView(refresh);
+
+        Button authorize = new Button(this);
+        authorize.setText("Solicitar autorização do R75");
+        authorize.setOnClickListener(v -> requestR75Permission());
+        root.addView(authorize);
+
+        ScrollView scroll = new ScrollView(this);
+        devicesView = new TextView(this);
+        devicesView.setTextSize(14);
+        devicesView.setTextIsSelectable(true);
+        devicesView.setPadding(0, 16, 0, 0);
+        scroll.addView(devicesView);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        setContentView(root);
+    }
+
+    private void registerPermissionReceiver() {
+        permissionReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (!ACTION_USB_PERMISSION.equals(intent.getAction())) return;
+                UsbDevice device = getUsbDeviceExtra(intent);
+                boolean granted = intent.getBooleanExtra(
+                        UsbManager.EXTRA_PERMISSION_GRANTED, false);
+                if (device != null && granted) {
+                    statusView.setText("Autorização concedida pelo Android. Nenhum comando foi enviado.");
+                } else {
+                    statusView.setText("Autorização USB não concedida.");
+                }
+                refreshDevices();
+            }
+        };
+
+        IntentFilter filter = new IntentFilter(ACTION_USB_PERMISSION);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(permissionReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(permissionReceiver, filter);
+        }
+        receiverRegistered = true;
+    }
+
+    private UsbDevice getUsbDeviceExtra(Intent intent) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            return intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice.class);
+        }
+        //noinspection deprecation
+        return intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
+    }
+
+    private void refreshDevices() {
+        HashMap<String, UsbDevice> devices = usbManager.getDeviceList();
+        StringBuilder out = new StringBuilder();
+        out.append("Dispositivos USB encontrados: ").append(devices.size()).append("\n\n");
+
+        boolean r75Found = false;
+        for (UsbDevice device : devices.values()) {
+            boolean isR75 = device.getVendorId() == R75_VENDOR_ID
+                    && device.getProductId() == R75_PRODUCT_ID;
+            if (isR75) r75Found = true;
+
+            out.append(isR75 ? "★ ROYAL KLUDGE R75 IDENTIFICADO\n" : "Dispositivo USB\n");
+            out.append(String.format("Nome: %s\nVID:PID: %04X:%04X\n",
+                    device.getDeviceName(), device.getVendorId(), device.getProductId()));
+            out.append("Interfaces: ").append(device.getInterfaceCount()).append("\n");
+            out.append("Permissão Android: ")
+                    .append(usbManager.hasPermission(device) ? "concedida" : "não concedida")
+                    .append("\n");
+
+            for (int i = 0; i < device.getInterfaceCount(); i++) {
+                UsbInterface intf = device.getInterface(i);
+                out.append("  Interface ").append(i)
+                        .append(" • classe ").append(intf.getInterfaceClass())
+                        .append(" • subclasse ").append(intf.getInterfaceSubclass())
+                        .append(" • protocolo ").append(intf.getInterfaceProtocol())
+                        .append("\n");
+                for (int e = 0; e < intf.getEndpointCount(); e++) {
+                    UsbEndpoint endpoint = intf.getEndpoint(e);
+                    out.append("    Endpoint ").append(e)
+                            .append(" • endereço 0x")
+                            .append(Integer.toHexString(endpoint.getAddress()))
+                            .append(" • tipo ").append(endpoint.getType())
+                            .append(" • direção ")
+                            .append(endpoint.getDirection() == 0 ? "OUT" : "IN")
+                            .append(" • pacote ").append(endpoint.getMaxPacketSize())
+                            .append("\n");
+                }
+            }
+            out.append("\n");
+        }
+
+        if (devices.isEmpty()) {
+            out.append("Conecte o R75 ao celular usando USB OTG e toque em Atualizar.");
+        } else if (!r75Found) {
+            out.append("O R75 (342D:E484) não apareceu. Confira o cabo/adaptador OTG.");
+        }
+        devicesView.setText(out.toString());
+        if (r75Found) {
+            statusView.setText("R75 encontrado. Próximo passo: autorização USB do Android.");
+        } else {
+            statusView.setText("Aguardando o Royal Kludge R75 (342D:E484).");
+        }
+    }
+
+    private void requestR75Permission() {
+        for (UsbDevice device : usbManager.getDeviceList().values()) {
+            if (device.getVendorId() == R75_VENDOR_ID
+                    && device.getProductId() == R75_PRODUCT_ID) {
+                if (usbManager.hasPermission(device)) {
+                    statusView.setText("O Android já autorizou este app a acessar o R75.");
+                    return;
+                }
+                Intent intent = new Intent(ACTION_USB_PERMISSION);
+                intent.setPackage(getPackageName());
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
+                PendingIntent permissionIntent = PendingIntent.getBroadcast(
+                        this, 0, intent, flags);
+                usbManager.requestPermission(device, permissionIntent);
+                statusView.setText("Pedido de autorização enviado. Responda à janela do Android.");
+                return;
+            }
+        }
+        statusView.setText("R75 não encontrado. Conecte o teclado e atualize a lista.");
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (receiverRegistered) {
+            unregisterReceiver(permissionReceiver);
+            receiverRegistered = false;
+        }
+        super.onDestroy();
+    }
+}
