@@ -33,7 +33,8 @@ public class MainActivity extends Activity {
 
     private UsbManager usbManager;
     private TextView statusView;
-    private TextView devicesView;\n    private KeyRgbEditorView keyRgbEditor;
+    private TextView devicesView;
+    private KeyRgbEditorView keyRgbEditor;
     private BroadcastReceiver permissionReceiver;
     private boolean receiverRegistered = false;
 
