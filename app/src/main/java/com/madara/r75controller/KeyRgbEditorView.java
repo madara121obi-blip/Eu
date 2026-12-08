@@ -39,6 +39,8 @@ public class KeyRgbEditorView extends View {
         Arrays.fill(colors, 0xFF202630);
         for (int i = 0; i < keyRects.length; i++) keyRects[i] = new RectF();
         setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        setClickable(true);
+        setFocusable(true);
     }
 
     public int[] getKeyColors() { return colors.clone(); }
@@ -151,10 +153,25 @@ public class KeyRgbEditorView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
-        if (event.getAction() != MotionEvent.ACTION_DOWN && event.getAction() != MotionEvent.ACTION_MOVE) return true;
-        float x = event.getX() * 720f / Math.max(1, getWidth());
-        float y = event.getY() * 720f / Math.max(1, getWidth());
-        if (y >= keyboardTop && y <= keyboardBottom) {
+        int action = event.getActionMasked();
+        if (action != MotionEvent.ACTION_DOWN
+                && action != MotionEvent.ACTION_MOVE
+                && action != MotionEvent.ACTION_UP) {
+            return true;
+        }
+
+        // Keep the parent ScrollView from stealing a gesture while the user paints.
+        if (getParent() != null) {
+            getParent().requestDisallowInterceptTouchEvent(action != MotionEvent.ACTION_UP);
+        }
+
+        float scale = getWidth() / 720f;
+        if (scale <= 0f) return true;
+        float x = event.getX() / scale;
+        float y = event.getY() / scale;
+
+        // Paint a key immediately on touch-down; dragging paints consecutive keys.
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
             for (int i = 0; i < keyRects.length; i++) {
                 if (keyRects[i].contains(x, y)) {
                     selectedKey = i;
@@ -163,25 +180,34 @@ public class KeyRgbEditorView extends View {
                     return true;
                 }
             }
-        }
-        float dx = x - wheelCx, dy = y - wheelCy;
-        float distance = (float) Math.sqrt(dx * dx + dy * dy);
-        if (distance <= wheelRadius + 8 && distance >= 8) {
-            float hue = (float) Math.toDegrees(Math.atan2(dy, dx));
-            if (hue < 0) hue += 360;
-            float saturation = Math.min(1f, distance / wheelRadius);
-            selectedColor = Color.HSVToColor(new float[]{hue, saturation, brightness});
-            invalidate();
-            return true;
-        }
-        for (int i = 0; i < palette.length; i++) {
-            float px = 365 + (i % 6) * 48, py = 555 + (i / 6) * 48;
-            float ddx = x - px, ddy = y - py;
-            if (ddx * ddx + ddy * ddy <= 24 * 24) {
-                selectedColor = palette[i];
+
+            float dx = x - wheelCx;
+            float dy = y - wheelCy;
+            float distance = (float) Math.sqrt(dx * dx + dy * dy);
+            if (distance <= wheelRadius + 8 && distance >= 8) {
+                float hue = (float) Math.toDegrees(Math.atan2(dy, dx));
+                if (hue < 0) hue += 360;
+                float saturation = Math.min(1f, distance / wheelRadius);
+                selectedColor = Color.HSVToColor(new float[]{hue, saturation, brightness});
                 invalidate();
                 return true;
             }
+
+            for (int i = 0; i < palette.length; i++) {
+                float px = 365 + (i % 6) * 48;
+                float py = 555 + (i / 6) * 48;
+                float ddx = x - px;
+                float ddy = y - py;
+                if (ddx * ddx + ddy * ddy <= 24 * 24) {
+                    selectedColor = palette[i];
+                    invalidate();
+                    return true;
+                }
+            }
+        }
+
+        if (action == MotionEvent.ACTION_UP && getParent() != null) {
+            getParent().requestDisallowInterceptTouchEvent(false);
         }
         return true;
     }
