@@ -84,6 +84,11 @@ public class MainActivity extends Activity {
         viaTest.setOnClickListener(v -> testViaProtocolReadOnly());
         root.addView(viaTest);
 
+        Button rgbRead = new Button(this);
+        rgbRead.setText("Ler configurações RGB (somente leitura)");
+        rgbRead.setOnClickListener(v -> readRgbSettings());
+        root.addView(rgbRead);
+
         ScrollView scroll = new ScrollView(this);
         devicesView = new TextView(this);
         devicesView.setTextSize(14);
@@ -352,6 +357,108 @@ public class MainActivity extends Activity {
         }
         devicesView.setText(result.toString());
         statusView.setText("Consulta VIA concluída. Envie o resultado.");
+    }
+
+
+    // Reads VIA custom lighting values only. No SET or SAVE command is sent.
+    private void readRgbSettings() {
+        UsbDevice target = null;
+        for (UsbDevice device : usbManager.getDeviceList().values()) {
+            if (device.getVendorId() == R75_VENDOR_ID
+                    && device.getProductId() == R75_PRODUCT_ID) {
+                target = device;
+                break;
+            }
+        }
+        if (target == null || !usbManager.hasPermission(target)) {
+            statusView.setText(target == null
+                    ? "R75 não encontrado. Conecte e atualize os dispositivos."
+                    : "Autorize o acesso USB ao R75 primeiro.");
+            return;
+        }
+
+        UsbInterface viaInterface = null;
+        for (int i = 0; i < target.getInterfaceCount(); i++) {
+            UsbInterface candidate = target.getInterface(i);
+            if (candidate.getInterfaceClass() == 3
+                    && candidate.getInterfaceSubclass() == 0
+                    && candidate.getInterfaceProtocol() == 0
+                    && candidate.getEndpointCount() >= 2) {
+                viaInterface = candidate;
+                break;
+            }
+        }
+        if (viaInterface == null) {
+            statusView.setText("Interface HID de protocolo não encontrada.");
+            return;
+        }
+
+        UsbEndpoint in = null;
+        UsbEndpoint out = null;
+        for (int i = 0; i < viaInterface.getEndpointCount(); i++) {
+            UsbEndpoint ep = viaInterface.getEndpoint(i);
+            if (ep.getType() == UsbConstants.USB_ENDPOINT_XFER_INT) {
+                if (ep.getDirection() == UsbConstants.USB_DIR_IN) in = ep;
+                if (ep.getDirection() == UsbConstants.USB_DIR_OUT) out = ep;
+            }
+        }
+        if (in == null || out == null || in.getMaxPacketSize() < 32
+                || out.getMaxPacketSize() < 32) {
+            statusView.setText("Endpoints HID interrupt de 32 bytes não encontrados.");
+            return;
+        }
+
+        UsbDeviceConnection connection = usbManager.openDevice(target);
+        if (connection == null) {
+            statusView.setText("Não foi possível abrir o R75.");
+            return;
+        }
+
+        StringBuilder result = new StringBuilder();
+        result.append("LEITURA RGB — SOMENTE LEITURA\n");
+        result.append("Consultas VIA CUSTOM_GET (0x08), canal 3.\n");
+        result.append("Nenhum ajuste ou gravação será enviado.\n\n");
+        String[] names = {"Brilho", "Efeito", "Velocidade", "Cor"};
+        try {
+            if (!connection.claimInterface(viaInterface, true)) {
+                result.append("Falha ao reservar a interface HID.");
+            } else {
+                for (int id = 1; id <= 4; id++) {
+                    byte[] request = new byte[32];
+                    request[0] = 0x08;
+                    request[1] = 0x03;
+                    request[2] = (byte) id;
+                    int sent = connection.bulkTransfer(out, request, request.length, 1000);
+                    result.append(names[id - 1]).append(" — enviados: ")
+                            .append(sent).append("/32");
+                    if (sent >= 0) {
+                        byte[] response = new byte[32];
+                        int received = connection.bulkTransfer(in, response,
+                                response.length, 1500);
+                        result.append(" • recebidos: ").append(received).append("\n");
+                        if (received > 0) {
+                            result.append("  Resposta: ");
+                            for (int i = 0; i < received; i++) {
+                                result.append(String.format("%02X ", response[i] & 0xFF));
+                            }
+                            result.append("\n");
+                        } else {
+                            result.append("  Sem resposta para esta consulta.\n");
+                        }
+                    } else {
+                        result.append("\n  Falha ao enviar consulta.\n");
+                    }
+                }
+                connection.releaseInterface(viaInterface);
+            }
+        } catch (Exception e) {
+            result.append("Erro: ").append(e.getClass().getSimpleName())
+                    .append(": ").append(e.getMessage()).append("\n");
+        } finally {
+            connection.close();
+        }
+        devicesView.setText(result.toString());
+        statusView.setText("Leitura RGB concluída. Envie o resultado para análise.");
     }
 
     private void requestR75Permission() {
