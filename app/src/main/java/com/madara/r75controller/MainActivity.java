@@ -166,7 +166,7 @@ public class MainActivity extends Activity {
             keyRgbEditor.setKeyColors(restored);
         }
         content.addView(keyRgbEditor, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(700)));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(350)));
 
         SeekBar editorBrightness = addSeekBar(content, "Brilho da prévia", 100, 100);
         editorBrightness.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
