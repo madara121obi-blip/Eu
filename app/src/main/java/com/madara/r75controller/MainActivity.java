@@ -78,6 +78,11 @@ public class MainActivity extends Activity {
         inspect.setOnClickListener(v -> inspectHidDescriptors());
         root.addView(inspect);
 
+        Button viaTest = new Button(this);
+        viaTest.setText("Testar protocolo VIA (somente leitura)");
+        viaTest.setOnClickListener(v -> testViaProtocolReadOnly());
+        root.addView(viaTest);
+
         ScrollView scroll = new ScrollView(this);
         devicesView = new TextView(this);
         devicesView.setTextSize(14);
@@ -247,6 +252,105 @@ public class MainActivity extends Activity {
 
         devicesView.setText(report.toString());
         statusView.setText("Leitura HID concluída. Envie o resultado para análise.");
+    }
+
+
+    // Sends only the VIA protocol-version query (command 0x01) on the
+    // vendor-defined HID interface. This does not change RGB, keymaps or firmware.
+    private void testViaProtocolReadOnly() {
+        UsbDevice target = null;
+        for (UsbDevice device : usbManager.getDeviceList().values()) {
+            if (device.getVendorId() == R75_VENDOR_ID
+                    && device.getProductId() == R75_PRODUCT_ID) {
+                target = device;
+                break;
+            }
+        }
+        if (target == null || !usbManager.hasPermission(target)) {
+            statusView.setText(target == null
+                    ? "R75 não encontrado. Conecte e atualize os dispositivos."
+                    : "Autorize o acesso USB ao R75 primeiro.");
+            return;
+        }
+
+        UsbInterface viaInterface = null;
+        for (int i = 0; i < target.getInterfaceCount(); i++) {
+            UsbInterface candidate = target.getInterface(i);
+            if (candidate.getInterfaceClass() == 3
+                    && candidate.getInterfaceSubclass() == 0
+                    && candidate.getInterfaceProtocol() == 0
+                    && candidate.getEndpointCount() >= 2) {
+                viaInterface = candidate;
+                break;
+            }
+        }
+        if (viaInterface == null) {
+            statusView.setText("Interface HID de protocolo não encontrada.");
+            return;
+        }
+
+        UsbEndpoint in = null;
+        UsbEndpoint out = null;
+        for (int i = 0; i < viaInterface.getEndpointCount(); i++) {
+            UsbEndpoint ep = viaInterface.getEndpoint(i);
+            if (ep.getType() == UsbEndpoint.TYPE_INTR) {
+                if (ep.getDirection() == UsbEndpoint.DIRECTION_IN) in = ep;
+                if (ep.getDirection() == UsbEndpoint.DIRECTION_OUT) out = ep;
+            }
+        }
+        if (in == null || out == null || in.getMaxPacketSize() < 32
+                || out.getMaxPacketSize() < 32) {
+            statusView.setText("Endpoints interrupt IN/OUT de 32 bytes não encontrados.");
+            return;
+        }
+
+        UsbDeviceConnection connection = usbManager.openDevice(target);
+        if (connection == null) {
+            statusView.setText("Não foi possível abrir o R75.");
+            return;
+        }
+
+        StringBuilder result = new StringBuilder();
+        result.append("TESTE VIA — CONSULTA SOMENTE LEITURA\n");
+        result.append("Comando: 0x01 (versão do protocolo)\n");
+        result.append("Nenhum ajuste RGB, tecla ou firmware foi alterado.\n\n");
+        try {
+            if (!connection.claimInterface(viaInterface, true)) {
+                result.append("Falha ao reservar a interface HID.");
+            } else {
+                byte[] request = new byte[32];
+                request[0] = 0x01;
+                int sent = connection.bulkTransfer(out, request, request.length, 1000);
+                result.append("Bytes enviados: ").append(sent).append("/32\n");
+                if (sent >= 0) {
+                    byte[] response = new byte[32];
+                    int received = connection.bulkTransfer(in, response, response.length, 1500);
+                    result.append("Bytes recebidos: ").append(received).append("\n");
+                    if (received > 0) {
+                        result.append("Resposta: ");
+                        for (int i = 0; i < received; i++) {
+                            result.append(String.format("%02X ", response[i] & 0xFF));
+                        }
+                        result.append("\n");
+                        result.append((response[0] & 0xFF) == 0x01
+                                ? "\nResposta ecoa o comando 0x01: protocolo respondeu.\n"
+                                : "\nResposta recebida; precisamos interpretar o formato.\n");
+                    } else {
+                        result.append("Sem resposta dentro do tempo limite.\n");
+                    }
+                } else {
+                    result.append("Falha ao enviar a consulta.\n");
+                }
+                connection.releaseInterface(viaInterface);
+            }
+        } catch (Exception e) {
+            result.append("Erro: ").append(e.getClass().getSimpleName())
+                    .append(": ").append(e.getMessage()).append("\n");
+        } finally {
+            connection.close();
+        }
+        devicesView.setText(result.toString());
+        statusView.setText("Consulta VIA concluída. Envie o resultado.");
     }
 
     private void requestR75Permission() {
