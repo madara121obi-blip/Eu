@@ -110,14 +110,16 @@ public class KeyRgbEditorView extends View {
         paint.setTextSize(22);
         canvas.drawText("ROleta de cores • arraste para escolher e misturar", 22, 360, paint);
         wheelCx = 190; wheelCy = 510; wheelRadius = 128;
-        for (int a = 0; a < 360; a += 2) {
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(34);
-            paint.setColor(Color.HSVToColor(new float[]{a, 1f, brightness}));
-            double rad = Math.toRadians(a);
-            canvas.drawArc(wheelCx - wheelRadius, wheelCy - wheelRadius,
-                    wheelCx + wheelRadius, wheelCy + wheelRadius,
-                    a, 2.5f, false, paint);
+        for (int radius = 10; radius <= 128; radius += 4) {
+            float sat = Math.min(1f, radius / 128f);
+            for (int a = 0; a < 360; a += 3) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(4.5f);
+                paint.setColor(Color.HSVToColor(new float[]{a, sat, brightness}));
+                canvas.drawArc(wheelCx - radius, wheelCy - radius,
+                        wheelCx + radius, wheelCy + radius,
+                        a, 3.5f, false, paint);
+            }
         }
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(selectedColor);
@@ -164,10 +166,11 @@ public class KeyRgbEditorView extends View {
         }
         float dx = x - wheelCx, dy = y - wheelCy;
         float distance = (float) Math.sqrt(dx * dx + dy * dy);
-        if (distance >= wheelRadius - 25 && distance <= wheelRadius + 28) {
+        if (distance <= wheelRadius + 8 && distance >= 8) {
             float hue = (float) Math.toDegrees(Math.atan2(dy, dx));
             if (hue < 0) hue += 360;
-            selectedColor = Color.HSVToColor(new float[]{hue, 1f, brightness});
+            float saturation = Math.min(1f, distance / wheelRadius);
+            selectedColor = Color.HSVToColor(new float[]{hue, saturation, brightness});
             invalidate();
             return true;
         }
