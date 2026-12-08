@@ -7,11 +7,12 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        // Keep this ID unchanged so Android recognizes every build as the same app.
-        applicationId = "com.madara.r75controller"
+        // New package ID avoids the signature conflict with the previously installed APK.
+        // Keep this ID unchanged for all future updates of this app.
+        applicationId = "com.madara.r75controller.v2"
         minSdk = 23
         targetSdk = 35
-        versionCode = providers.gradleProperty("versionCode").get().toInt()
-        versionName = "0.1.${providers.gradleProperty("versionCode").get()}"
+        versionCode = providers.gradleProperty("versionCode").orElse("1").get().toInt()
+        versionName = "0.2.${providers.gradleProperty("versionCode").orElse("1").get()}"
     }
 }
