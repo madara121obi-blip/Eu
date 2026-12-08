@@ -18,6 +18,9 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.Spinner;
+import android.widget.ArrayAdapter;
 import android.widget.TextView;
 
 import java.util.HashMap;
@@ -84,17 +87,77 @@ public class MainActivity extends Activity {
         viaTest.setOnClickListener(v -> testViaProtocolReadOnly());
         root.addView(viaTest);
 
-        Button rgbRead = new Button(this);
-        rgbRead.setText("Ler configurações RGB (somente leitura)");
-        rgbRead.setOnClickListener(v -> readRgbSettings());
-        root.addView(rgbRead);
-
         ScrollView scroll = new ScrollView(this);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+
+        TextView rgbTitle = new TextView(this);
+        rgbTitle.setText("CONTROLES RGB");
+        rgbTitle.setTextSize(20);
+        rgbTitle.setPadding(0, 18, 0, 8);
+        content.addView(rgbTitle);
+
+        TextView rgbInfo = new TextView(this);
+        rgbInfo.setText("Ajustes VIA para o R75 • as alterações são enviadas ao teclado ao tocar em Aplicar.");
+        content.addView(rgbInfo);
+
+        SeekBar brightness = addSeekBar(content, "Brilho", 255, 160);
+        Button applyBrightness = new Button(this);
+        applyBrightness.setText("Aplicar brilho");
+        applyBrightness.setOnClickListener(v -> sendRgbValue(1, brightness.getProgress()));
+        content.addView(applyBrightness);
+
+        TextView effectLabel = new TextView(this);
+        effectLabel.setText("Efeito RGB (0–43)");
+        content.addView(effectLabel);
+        Spinner effectSpinner = new Spinner(this);
+        String[] effects = new String[44];
+        for (int i = 0; i < effects.length; i++) effects[i] = "Efeito " + i;
+        ArrayAdapter<String> effectAdapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, effects);
+        effectAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        effectSpinner.setAdapter(effectAdapter);
+        content.addView(effectSpinner);
+        Button applyEffect = new Button(this);
+        applyEffect.setText("Aplicar efeito");
+        applyEffect.setOnClickListener(v -> sendRgbValue(2, effectSpinner.getSelectedItemPosition()));
+        content.addView(applyEffect);
+
+        SeekBar speed = addSeekBar(content, "Velocidade", 255, 128);
+        Button applySpeed = new Button(this);
+        applySpeed.setText("Aplicar velocidade");
+        applySpeed.setOnClickListener(v -> sendRgbValue(3, speed.getProgress()));
+        content.addView(applySpeed);
+
+        SeekBar hue = addSeekBar(content, "Matiz / Hue", 255, 0);
+        SeekBar saturation = addSeekBar(content, "Saturação", 255, 255);
+        Button applyColor = new Button(this);
+        applyColor.setText("Aplicar cor");
+        applyColor.setOnClickListener(v -> sendRgbColor(hue.getProgress(), saturation.getProgress()));
+        content.addView(applyColor);
+
+        Button saveRgb = new Button(this);
+        saveRgb.setText("Salvar RGB na memória do teclado");
+        saveRgb.setOnClickListener(v -> saveRgbSettings());
+        content.addView(saveRgb);
+
+        Button rgbRead = new Button(this);
+        rgbRead.setText("Ler configurações RGB");
+        rgbRead.setOnClickListener(v -> readRgbSettings());
+        content.addView(rgbRead);
+
+        TextView diagnosticsTitle = new TextView(this);
+        diagnosticsTitle.setText("DIAGNÓSTICO / RESULTADOS");
+        diagnosticsTitle.setTextSize(18);
+        diagnosticsTitle.setPadding(0, 20, 0, 8);
+        content.addView(diagnosticsTitle);
+
         devicesView = new TextView(this);
         devicesView.setTextSize(14);
         devicesView.setTextIsSelectable(true);
-        devicesView.setPadding(0, 16, 0, 0);
-        scroll.addView(devicesView);
+        devicesView.setPadding(0, 8, 0, 0);
+        content.addView(devicesView);
+        scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -459,6 +522,121 @@ public class MainActivity extends Activity {
         }
         devicesView.setText(result.toString());
         statusView.setText("Leitura RGB concluída. Envie o resultado para análise.");
+    }
+
+
+    private SeekBar addSeekBar(LinearLayout parent, String label, int max, int initial) {
+        TextView text = new TextView(this);
+        text.setText(label + ": " + initial);
+        parent.addView(text);
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(max);
+        bar.setProgress(initial);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int value, boolean fromUser) {
+                text.setText(label + ": " + value);
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+        parent.addView(bar);
+        return bar;
+    }
+
+    // VIA protocol 12 (v3): custom value SET, RGB Matrix channel 3.
+    private void sendRgbValue(int valueId, int value) {
+        byte[] packet = new byte[32];
+        packet[0] = 0x07;
+        packet[1] = 0x03;
+        packet[2] = (byte) valueId;
+        packet[3] = (byte) value;
+        sendRgbPacket(packet, "Ajuste RGB enviado.");
+    }
+
+    private void sendRgbColor(int hue, int saturation) {
+        byte[] packet = new byte[32];
+        packet[0] = 0x07;
+        packet[1] = 0x03;
+        packet[2] = 0x04;
+        packet[3] = (byte) hue;
+        packet[4] = (byte) saturation;
+        sendRgbPacket(packet, "Cor enviada ao teclado.");
+    }
+
+    private void saveRgbSettings() {
+        byte[] packet = new byte[32];
+        packet[0] = 0x09;
+        packet[1] = 0x03;
+        sendRgbPacket(packet, "Pedido de salvamento RGB enviado.");
+    }
+
+    private void sendRgbPacket(byte[] packet, String successMessage) {
+        UsbDevice target = null;
+        for (UsbDevice device : usbManager.getDeviceList().values()) {
+            if (device.getVendorId() == R75_VENDOR_ID
+                    && device.getProductId() == R75_PRODUCT_ID) {
+                target = device;
+                break;
+            }
+        }
+        if (target == null || !usbManager.hasPermission(target)) {
+            statusView.setText(target == null ? "R75 não encontrado." : "Permissão USB necessária.");
+            return;
+        }
+
+        UsbInterface intf = null;
+        for (int i = 0; i < target.getInterfaceCount(); i++) {
+            UsbInterface candidate = target.getInterface(i);
+            if (candidate.getInterfaceClass() == 3 && candidate.getEndpointCount() >= 2) {
+                intf = candidate;
+                break;
+            }
+        }
+        if (intf == null) {
+            statusView.setText("Interface VIA não encontrada.");
+            return;
+        }
+
+        UsbEndpoint in = null, out = null;
+        for (int i = 0; i < intf.getEndpointCount(); i++) {
+            UsbEndpoint ep = intf.getEndpoint(i);
+            if (ep.getType() == UsbConstants.USB_ENDPOINT_XFER_INT) {
+                if (ep.getDirection() == UsbConstants.USB_DIR_IN) in = ep;
+                if (ep.getDirection() == UsbConstants.USB_DIR_OUT) out = ep;
+            }
+        }
+        UsbDeviceConnection connection = usbManager.openDevice(target);
+        if (connection == null) {
+            statusView.setText("Não foi possível abrir o teclado.");
+            return;
+        }
+        try {
+            if (in == null || out == null || !connection.claimInterface(intf, true)) {
+                statusView.setText("Não foi possível reservar a interface VIA.");
+                return;
+            }
+            int sent = connection.bulkTransfer(out, packet, packet.length, 1000);
+            if (sent == packet.length) {
+                byte[] response = new byte[32];
+                int received = connection.bulkTransfer(in, response, response.length, 1200);
+                statusView.setText(successMessage + " TX: " + sent + " bytes; RX: " + received + " bytes.");
+                devicesView.setText("Comando enviado: " + String.format("%02X", packet[0])
+                        + "\nResposta: " + (received > 0 ? bytesToHex(response, received) : "sem resposta"));
+            } else {
+                statusView.setText("Falha ao enviar comando RGB. Retorno: " + sent);
+            }
+            connection.releaseInterface(intf);
+        } catch (Exception e) {
+            statusView.setText("Erro USB: " + e.getMessage());
+        } finally {
+            connection.close();
+        }
+    }
+
+    private String bytesToHex(byte[] data, int length) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < length; i++) out.append(String.format("%02X ", data[i] & 0xFF));
+        return out.toString();
     }
 
     private void requestR75Permission() {
