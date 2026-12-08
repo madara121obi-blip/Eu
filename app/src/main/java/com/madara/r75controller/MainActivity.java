@@ -9,6 +9,7 @@ import android.content.IntentFilter;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbDeviceConnection;
 import android.hardware.usb.UsbEndpoint;
+import android.hardware.usb.UsbConstants;
 import android.hardware.usb.UsbInterface;
 import android.hardware.usb.UsbManager;
 import android.os.Build;
@@ -293,9 +294,9 @@ public class MainActivity extends Activity {
         UsbEndpoint out = null;
         for (int i = 0; i < viaInterface.getEndpointCount(); i++) {
             UsbEndpoint ep = viaInterface.getEndpoint(i);
-            if (ep.getType() == UsbEndpoint.TYPE_INTR) {
-                if (ep.getDirection() == UsbEndpoint.DIRECTION_IN) in = ep;
-                if (ep.getDirection() == UsbEndpoint.DIRECTION_OUT) out = ep;
+            if (ep.getType() == UsbConstants.USB_ENDPOINT_XFER_INT) {
+                if (ep.getDirection() == UsbConstants.USB_DIR_IN) in = ep;
+                if (ep.getDirection() == UsbConstants.USB_DIR_OUT) out = ep;
             }
         }
         if (in == null || out == null || in.getMaxPacketSize() < 32
