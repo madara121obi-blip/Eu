@@ -33,7 +33,7 @@ public class MainActivity extends Activity {
 
     private UsbManager usbManager;
     private TextView statusView;
-    private TextView devicesView;
+    private TextView devicesView;\n    private KeyRgbEditorView keyRgbEditor;
     private BroadcastReceiver permissionReceiver;
     private boolean receiverRegistered = false;
 
@@ -145,6 +145,47 @@ public class MainActivity extends Activity {
         rgbRead.setText("Ler configurações RGB");
         rgbRead.setOnClickListener(v -> readRgbSettings());
         content.addView(rgbRead);
+
+        TextView perKeyTitle = new TextView(this);
+        perKeyTitle.setText("EDITOR RGB POR TECLA");
+        perKeyTitle.setTextSize(20);
+        perKeyTitle.setPadding(0, 22, 0, 8);
+        content.addView(perKeyTitle);
+
+        TextView perKeyInfo = new TextView(this);
+        perKeyInfo.setText("Pinte cada tecla tocando nela. Escolha a cor na roleta ou use as paletas. O desenho fica salvo neste celular; envio individual ao teclado depende de confirmar o protocolo do firmware.");
+        content.addView(perKeyInfo);
+
+        keyRgbEditor = new KeyRgbEditorView(this);
+        int savedKeyColors = getPreferences(MODE_PRIVATE).getInt("key_rgb_profile_count", 0);
+        if (savedKeyColors == 75) {
+            int[] restored = new int[75];
+            for (int i = 0; i < restored.length; i++) {
+                restored[i] = getPreferences(MODE_PRIVATE).getInt("key_rgb_" + i, 0xFF202630);
+            }
+            keyRgbEditor.setKeyColors(restored);
+        }
+        content.addView(keyRgbEditor, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(700)));
+
+        SeekBar editorBrightness = addSeekBar(content, "Brilho da prévia", 100, 100);
+        editorBrightness.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                keyRgbEditor.setBrightness(value / 100f);
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
+        });
+
+        Button saveKeyDesign = new Button(this);
+        saveKeyDesign.setText("Salvar meu desenho de teclas");
+        saveKeyDesign.setOnClickListener(v -> saveKeyRgbProfile());
+        content.addView(saveKeyDesign);
+
+        Button hardwareKeyDesign = new Button(this);
+        hardwareKeyDesign.setText("Enviar desenho ao teclado — aguardando validação");
+        hardwareKeyDesign.setEnabled(false);
+        content.addView(hardwareKeyDesign);
 
         TextView keysTitle = new TextView(this);
         keysTitle.setText("TECLAS, CAMADAS E MACROS");
@@ -647,6 +688,20 @@ public class MainActivity extends Activity {
             connection.close();
         }
         return line.toString();
+    }
+
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private void saveKeyRgbProfile() {
+        if (keyRgbEditor == null) return;
+        int[] colors = keyRgbEditor.getKeyColors();
+        android.content.SharedPreferences.Editor prefs = getPreferences(MODE_PRIVATE).edit();
+        for (int i = 0; i < colors.length; i++) prefs.putInt("key_rgb_" + i, colors[i]);
+        prefs.putInt("key_rgb_profile_count", colors.length);
+        prefs.apply();
+        statusView.setText("Desenho RGB salvo no celular. Ainda não foi enviado ao teclado.");
     }
 
     private SeekBar addSeekBar(LinearLayout parent, String label, int max, int initial) {
