@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbDeviceConnection;
 import android.hardware.usb.UsbEndpoint;
 import android.hardware.usb.UsbInterface;
 import android.hardware.usb.UsbManager;
@@ -71,6 +72,11 @@ public class MainActivity extends Activity {
         authorize.setText("Solicitar autorização do R75");
         authorize.setOnClickListener(v -> requestR75Permission());
         root.addView(authorize);
+
+        Button inspect = new Button(this);
+        inspect.setText("Ler descritores HID (somente leitura)");
+        inspect.setOnClickListener(v -> inspectHidDescriptors());
+        root.addView(inspect);
 
         ScrollView scroll = new ScrollView(this);
         devicesView = new TextView(this);
@@ -170,6 +176,77 @@ public class MainActivity extends Activity {
         } else {
             statusView.setText("Aguardando o Royal Kludge R75 (342D:E484).");
         }
+    }
+
+
+    // Reads HID report descriptors only. It does not send feature/output reports
+    // and does not modify keyboard settings or firmware.
+    private void inspectHidDescriptors() {
+        UsbDevice target = null;
+        for (UsbDevice device : usbManager.getDeviceList().values()) {
+            if (device.getVendorId() == R75_VENDOR_ID
+                    && device.getProductId() == R75_PRODUCT_ID) {
+                target = device;
+                break;
+            }
+        }
+
+        if (target == null) {
+            statusView.setText("R75 não encontrado. Conecte o teclado e atualize a lista.");
+            return;
+        }
+        if (!usbManager.hasPermission(target)) {
+            statusView.setText("Autorize o acesso USB ao R75 antes de ler os descritores.");
+            return;
+        }
+
+        UsbDeviceConnection connection = usbManager.openDevice(target);
+        if (connection == null) {
+            statusView.setText("Não foi possível abrir a conexão USB com o R75.");
+            return;
+        }
+
+        StringBuilder report = new StringBuilder();
+        report.append("LEITURA DOS DESCRITORES HID — SOMENTE LEITURA\\n");
+        report.append("Nenhum comando RGB ou gravação foi enviado.\\n\\n");
+
+        try {
+            for (int interfaceId = 0; interfaceId < target.getInterfaceCount(); interfaceId++) {
+                UsbInterface intf = target.getInterface(interfaceId);
+                if (intf.getInterfaceClass() != 3) continue;
+
+                boolean claimed = connection.claimInterface(intf, true);
+                report.append("Interface ").append(interfaceId)
+                        .append(" — claim ").append(claimed ? "OK" : "falhou").append("\\n");
+                if (!claimed) continue;
+
+                byte[] buffer = new byte[512];
+                // Standard GET_DESCRIPTOR(HID report descriptor), interface recipient.
+                int length = connection.controlTransfer(
+                        0x81, 0x06, 0x2200, interfaceId, buffer, buffer.length, 1500);
+
+                report.append("Bytes lidos: ").append(length).append("\\n");
+                if (length > 0) {
+                    for (int i = 0; i < length; i++) {
+                        report.append(String.format("%02X ", buffer[i] & 0xFF));
+                        if ((i + 1) % 16 == 0) report.append("\\n");
+                    }
+                    report.append("\\n");
+                } else {
+                    report.append("O Android/teclado não retornou o descritor nesta interface.\\n");
+                }
+                connection.releaseInterface(intf);
+                report.append("\\n");
+            }
+        } catch (Exception e) {
+            report.append("Erro na leitura: ").append(e.getClass().getSimpleName())
+                    .append(": ").append(e.getMessage()).append("\\n");
+        } finally {
+            connection.close();
+        }
+
+        devicesView.setText(report.toString());
+        statusView.setText("Leitura HID concluída. Envie o resultado para análise.");
     }
 
     private void requestR75Permission() {
