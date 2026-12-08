@@ -146,6 +146,48 @@ public class MainActivity extends Activity {
         rgbRead.setOnClickListener(v -> readRgbSettings());
         content.addView(rgbRead);
 
+        TextView keysTitle = new TextView(this);
+        keysTitle.setText("TECLAS, CAMADAS E MACROS");
+        keysTitle.setTextSize(20);
+        keysTitle.setPadding(0, 22, 0, 8);
+        content.addView(keysTitle);
+
+        TextView keysInfo = new TextView(this);
+        keysInfo.setText("Descoberta VIA sem alterar o mapa de teclas. A edição será liberada depois de identificar a matriz correta do seu R75.");
+        content.addView(keysInfo);
+
+        Button discoverKeymap = new Button(this);
+        discoverKeymap.setText("Descobrir camadas e macros");
+        discoverKeymap.setOnClickListener(v -> discoverKeymapFeatures());
+        content.addView(discoverKeymap);
+
+        Button readLayerCount = new Button(this);
+        readLayerCount.setText("Consultar quantidade de camadas");
+        readLayerCount.setOnClickListener(v -> queryViaCommand(0x11, "Quantidade de camadas"));
+        content.addView(readLayerCount);
+
+        Button readMacroCount = new Button(this);
+        readMacroCount.setText("Consultar quantidade de macros");
+        readMacroCount.setOnClickListener(v -> queryViaCommand(0x0C, "Quantidade de macros"));
+        content.addView(readMacroCount);
+
+        Button readMacroSize = new Button(this);
+        readMacroSize.setText("Consultar espaço de macros");
+        readMacroSize.setOnClickListener(v -> queryViaCommand(0x0D, "Tamanho do buffer de macros"));
+        content.addView(readMacroSize);
+
+        Button keymapNotice = new Button(this);
+        keymapNotice.setText("Remapeamento de teclas — verificar matriz");
+        keymapNotice.setOnClickListener(v -> devicesView.setText(
+                "O protocolo VIA respondeu. Para liberar o remapeamento com segurança, precisamos identificar as dimensões e a disposição física da matriz deste firmware.\n\nNenhum código de tecla foi gravado."));
+        content.addView(keymapNotice);
+
+        Button macroNotice = new Button(this);
+        macroNotice.setText("Editor de macros — verificar suporte");
+        macroNotice.setOnClickListener(v -> devicesView.setText(
+                "O suporte a macros será confirmado consultando a contagem e o tamanho do buffer. Este botão não grava nem apaga macros." ));
+        content.addView(macroNotice);
+
         TextView diagnosticsTitle = new TextView(this);
         diagnosticsTitle.setText("DIAGNÓSTICO / RESULTADOS");
         diagnosticsTitle.setTextSize(18);
@@ -524,6 +566,88 @@ public class MainActivity extends Activity {
         statusView.setText("Leitura RGB concluída. Envie o resultado para análise.");
     }
 
+
+
+    // Safe VIA metadata discovery: all commands below are queries only.
+    private void discoverKeymapFeatures() {
+        StringBuilder report = new StringBuilder();
+        report.append("DESCOBERTA VIA — SOMENTE LEITURA\n");
+        report.append("Consultas de camadas e macros; nenhuma tecla será remapeada.\n\n");
+        report.append(queryViaCommandText(0x11, "Quantidade de camadas"));
+        report.append(queryViaCommandText(0x0C, "Quantidade de macros"));
+        report.append(queryViaCommandText(0x0D, "Tamanho do buffer de macros"));
+        devicesView.setText(report.toString());
+        statusView.setText("Descoberta concluída. Envie o resultado para liberar os editores.");
+    }
+
+    private void queryViaCommand(int command, String label) {
+        devicesView.setText(queryViaCommandText(command, label));
+        statusView.setText("Consulta concluída. Nenhuma configuração foi alterada.");
+    }
+
+    private String queryViaCommandText(int command, String label) {
+        UsbDevice target = null;
+        for (UsbDevice device : usbManager.getDeviceList().values()) {
+            if (device.getVendorId() == R75_VENDOR_ID
+                    && device.getProductId() == R75_PRODUCT_ID) {
+                target = device;
+                break;
+            }
+        }
+        if (target == null) return label + ": R75 não encontrado.\n";
+        if (!usbManager.hasPermission(target)) return label + ": autorização USB necessária.\n";
+
+        UsbInterface intf = null;
+        for (int i = 0; i < target.getInterfaceCount(); i++) {
+            UsbInterface candidate = target.getInterface(i);
+            if (candidate.getInterfaceClass() == 3 && candidate.getEndpointCount() >= 2
+                    && candidate.getInterfaceSubclass() == 0
+                    && candidate.getInterfaceProtocol() == 0) {
+                intf = candidate;
+                break;
+            }
+        }
+        if (intf == null) return label + ": interface VIA não encontrada.\n";
+
+        UsbEndpoint in = null, out = null;
+        for (int i = 0; i < intf.getEndpointCount(); i++) {
+            UsbEndpoint ep = intf.getEndpoint(i);
+            if (ep.getType() == UsbConstants.USB_ENDPOINT_XFER_INT) {
+                if (ep.getDirection() == UsbConstants.USB_DIR_IN) in = ep;
+                if (ep.getDirection() == UsbConstants.USB_DIR_OUT) out = ep;
+            }
+        }
+        if (in == null || out == null) return label + ": endpoints não encontrados.\n";
+
+        UsbDeviceConnection connection = usbManager.openDevice(target);
+        if (connection == null) return label + ": falha ao abrir USB.\n";
+        StringBuilder line = new StringBuilder(label).append(" (0x")
+                .append(String.format("%02X", command)).append("): ");
+        boolean claimed = false;
+        try {
+            claimed = connection.claimInterface(intf, true);
+            if (!claimed) return line.append("falha ao reservar interface.\n").toString();
+            byte[] request = new byte[32];
+            request[0] = (byte) command;
+            int sent = connection.bulkTransfer(out, request, request.length, 1000);
+            if (sent != 32) return line.append("envio falhou (").append(sent).append(").\n").toString();
+            byte[] response = new byte[32];
+            int received = connection.bulkTransfer(in, response, response.length, 1500);
+            if (received <= 0) return line.append("sem resposta (").append(received).append(").\n").toString();
+            line.append(received).append(" bytes • ");
+            for (int i = 0; i < received; i++) {
+                line.append(String.format("%02X ", response[i] & 0xFF));
+            }
+            line.append("\n");
+        } catch (Exception e) {
+            line.append("erro ").append(e.getClass().getSimpleName())
+                    .append(": ").append(e.getMessage()).append("\n");
+        } finally {
+            if (claimed) connection.releaseInterface(intf);
+            connection.close();
+        }
+        return line.toString();
+    }
 
     private SeekBar addSeekBar(LinearLayout parent, String label, int max, int initial) {
         TextView text = new TextView(this);
