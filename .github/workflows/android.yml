@@ -26,6 +26,14 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      # Preserve the Android debug signing key between CI runs.
+      # This makes subsequent APKs install as updates instead of conflicting.
+      - name: Restore stable debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: r75-controller-debug-signing-key-v1
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
@@ -34,8 +42,8 @@ jobs:
       - name: Install Android platform
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+      - name: Build APK
+        run: gradle --no-daemon -PversionCode=${{ github.run_number }} assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
